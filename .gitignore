@@ -1,0 +1,25 @@
+# Local data and generated spreadsheets
+*.xlsx
+*.xls
+*.csv
+Entrada/
+Saida/
+Processados/
+Erros/
+
+# Local credentials and runtime files
+Codigos/data/
+__pycache__/
+*.pyc
+
+# Private branding/assets
+Codigos/assets/company_logo.png
+Codigos/assets/company_logo.ico
+Codigos/assets/app.ico
+
+# Local environment/editor files
+.env
+.venv/
+venv/
+.idea/
+.vscode/
