@@ -11,15 +11,54 @@ import time
 from pathlib import Path
 
 
-CODIGOS = Path(__file__).resolve().parent
-ROOT = CODIGOS.parent
-TEMPLATE = ROOT / "Template - Active Cases.xlsx"
+if getattr(sys, "frozen", False):
+    ROOT = Path(sys.executable).resolve().parent
+    CODIGOS = ROOT / "Codigos"
+else:
+    CODIGOS = Path(__file__).resolve().parent
+    ROOT = CODIGOS.parent
+TEMPLATE = ROOT / "Templete - Fintech MX - Active Cases Google Sheets.xlsx"
+TEMPLATE_BP = ROOT / "Templete - BP - Active Cases Google Sheets.xlsx"
+TEMPLATE_SANTANDER = ROOT / "Templete - 813 - Santander - Active Cases Google Sheets.xlsx"
 ENTRADA = ROOT / "Entrada"
 SAIDA = ROOT / "Saida"
 PROCESSADOS = ROOT / "Processados"
 ERROS = ROOT / "Erros"
 WORKER = CODIGOS / "processar_no_excel.ps1"
-IDENTIFICADOR_RELATORIO = "active-cases"
+WORKER_BP = CODIGOS / "processar_booking_promise.ps1"
+WORKER_SANTANDER = CODIGOS / "processar_santander_active_cases.ps1"
+IDENTIFICADOR_RELATORIO = "ant-mbac-mx-active-cases"
+
+PROCESSO_ACTIVE_CASES = "active_cases_bot"
+PROCESSO_BOOKING_PROMISE = "gui_booking_promise"
+PROCESSO_SANTANDER = "active_cases_santander"
+
+PROCESSOS = {
+    PROCESSO_ACTIVE_CASES: {
+        "nome": "Active Cases Fintech MX",
+        "template": TEMPLATE,
+        "worker": WORKER,
+        "identificador": IDENTIFICADOR_RELATORIO,
+        "sufixo": "BOT",
+        "mensagem_entrada": "ANT-MBAC-MX-active-cases",
+    },
+    PROCESSO_BOOKING_PROMISE: {
+        "nome": "Broken Promise MX",
+        "template": TEMPLATE_BP,
+        "worker": WORKER_BP,
+        "identificador": "mbac-mx-ptp-ptpr-overview",
+        "sufixo": "Broken Promise MX",
+        "mensagem_entrada": "MBAC-MX-PTP-PTPR-overview",
+    },
+    PROCESSO_SANTANDER: {
+        "nome": "Active Cases Santander",
+        "template": TEMPLATE_SANTANDER,
+        "worker": WORKER_SANTANDER,
+        "identificador": IDENTIFICADOR_RELATORIO,
+        "sufixo": "Santander",
+        "mensagem_entrada": "ANT-MBAC-MX-active-cases",
+    },
+}
 
 
 def log(mensagem: str) -> None:
@@ -46,9 +85,16 @@ def mover(arquivo: Path, destino: Path, prefixo: str = "") -> Path:
     return caminho
 
 
-def arquivo_aceito(arquivo: Path) -> bool:
+def processo_config(processo: str) -> dict[str, object]:
+    if processo not in PROCESSOS:
+        raise ValueError(f"Processo desconhecido: {processo}")
+    return PROCESSOS[processo]
+
+
+def arquivo_aceito(arquivo: Path, processo: str = PROCESSO_ACTIVE_CASES) -> bool:
+    config = processo_config(processo)
     nome = arquivo.name.casefold().replace(" ", "")
-    identificador = IDENTIFICADOR_RELATORIO.replace("-", "")
+    identificador = str(config["identificador"]).replace("-", "")
     return (
         arquivo.suffix.casefold() == ".xlsx"
         and not arquivo.name.startswith("~$")
@@ -56,9 +102,9 @@ def arquivo_aceito(arquivo: Path) -> bool:
     )
 
 
-def arquivos_pendentes() -> list[Path]:
+def arquivos_pendentes(processo: str = PROCESSO_ACTIVE_CASES) -> list[Path]:
     return sorted(
-        (arquivo for arquivo in ENTRADA.iterdir() if arquivo.is_file() and arquivo_aceito(arquivo)),
+        (arquivo for arquivo in ENTRADA.iterdir() if arquivo.is_file() and arquivo_aceito(arquivo, processo)),
         key=lambda arquivo: arquivo.stat().st_mtime,
     )
 
@@ -80,25 +126,33 @@ def esperar_arquivo_pronto(arquivo: Path, limite: int = 60) -> None:
     raise RuntimeError("O arquivo ainda esta sendo copiado ou esta aberto.")
 
 
-def processar(entrada: Path, departamento: str) -> dict[str, object]:
+def processar(entrada: Path, departamento: str = "BOT", processo: str = PROCESSO_ACTIVE_CASES) -> dict[str, object]:
+    config = processo_config(processo)
+    template = Path(config["template"])
+    worker = Path(config["worker"])
+    sufixo = str(config["sufixo"])
+    if not template.exists():
+        raise RuntimeError(f"Template nao encontrado: {template}")
+    if not worker.exists():
+        raise RuntimeError(f"Componente interno nao encontrado: {worker}")
     esperar_arquivo_pronto(entrada)
-    saida = caminho_unico(SAIDA, f"{entrada.stem} - {departamento} - Processado.xlsx")
+    saida = caminho_unico(SAIDA, f"{entrada.stem} - {sufixo} - Processado.xlsx")
     comando = [
         "powershell.exe",
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        str(WORKER),
+        str(worker),
         "-ArquivoEntrada",
         str(entrada),
         "-ArquivoTemplate",
-        str(TEMPLATE),
+        str(template),
         "-ArquivoSaida",
         str(saida),
-        "-Departamento",
-        departamento,
     ]
+    if processo == PROCESSO_ACTIVE_CASES:
+        comando.extend(["-Departamento", departamento])
     log(f"Processando: {entrada.name}")
     processo = subprocess.run(comando, capture_output=True, text=True, timeout=900)
     mensagem = (processo.stdout or "").strip()
@@ -114,24 +168,28 @@ def processar(entrada: Path, departamento: str) -> dict[str, object]:
     log(f"Pronto. Resultado salvo em: {saida.name}")
     log(f"Arquivo original arquivado em: {arquivado.name}")
     localizado = re.search(r"Finalizado:\s+(\d+)\s+registros", mensagem)
-    quantidade = int(localizado.group(1)) if localizado else None
-    return {"saida": saida, "arquivado": arquivado, "quantidade": quantidade}
+    if localizado:
+        quantidade = int(localizado.group(1))
+    else:
+        santander = re.search(r"Finalizado:\s+(\d+)\s+Cred Card\s+e\s+(\d+)\s+Consumo", mensagem)
+        quantidade = (int(santander.group(1)) + int(santander.group(2))) if santander else None
+    return {"saida": saida, "arquivado": arquivado, "quantidade": quantidade, "processo": config["nome"]}
 
 
-def monitorar(departamento: str) -> None:
+def monitorar(departamento: str, processo: str = PROCESSO_ACTIVE_CASES) -> None:
     log("AUTOMACAO ATIVA")
     log(f"Agora coloque o arquivo novo na pasta: {ENTRADA}")
     log("Quando concluir, o resultado aparecera na pasta Saida.")
     log("Para parar, feche esta janela.")
     vistos: set[str] = set()
     while True:
-        for arquivo in arquivos_pendentes():
+        for arquivo in arquivos_pendentes(processo):
             assinatura = str(arquivo.resolve())
             if assinatura in vistos:
                 continue
             vistos.add(assinatura)
             try:
-                processar(arquivo, departamento)
+                processar(arquivo, departamento, processo)
             except Exception as erro:
                 log(f"ERRO: {erro}")
         time.sleep(2)
@@ -140,24 +198,26 @@ def monitorar(departamento: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Automacao Active Cases BOT.")
     parser.add_argument("--departamento", default="BOT")
+    parser.add_argument("--processo", default=PROCESSO_ACTIVE_CASES, choices=tuple(PROCESSOS.keys()))
     parser.add_argument("--uma-vez", action="store_true")
     args = parser.parse_args()
     preparar_pastas()
-    if not TEMPLATE.exists():
-        log(f"ERRO: template nao encontrado: {TEMPLATE}")
+    config = processo_config(args.processo)
+    if not Path(config["template"]).exists():
+        log(f"ERRO: template nao encontrado: {config['template']}")
         return 1
-    if not WORKER.exists():
-        log(f"ERRO: componente interno nao encontrado: {WORKER}")
+    if not Path(config["worker"]).exists():
+        log(f"ERRO: componente interno nao encontrado: {config['worker']}")
         return 1
     try:
         if args.uma_vez:
-            pendentes = arquivos_pendentes()
+            pendentes = arquivos_pendentes(args.processo)
             if not pendentes:
-                log("Nenhum arquivo Active Cases encontrado na pasta Entrada.")
+                log("Nenhum arquivo compativel encontrado na pasta Entrada.")
                 return 1
-            processar(pendentes[0], args.departamento)
+            processar(pendentes[0], args.departamento, args.processo)
         else:
-            monitorar(args.departamento)
+            monitorar(args.departamento, args.processo)
     except KeyboardInterrupt:
         log("Automacao encerrada.")
     except Exception as erro:

@@ -7,21 +7,25 @@ import hmac
 import json
 import re
 import secrets
+import sys
 from datetime import datetime
 from pathlib import Path
 
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
+if getattr(sys, "frozen", False):
+    DATA_DIR = Path(sys.executable).resolve().parent / "Codigos" / "data"
+else:
+    DATA_DIR = Path(__file__).resolve().parent / "data"
 USERS_FILE = DATA_DIR / "users.json"
 ITERATIONS = 260_000
 INITIAL_ADMIN = {
     "username": "admin",
-    "display_name": "Administrator",
+    "display_name": "Demo Admin",
     "role": "Administrador",
     "is_admin": True,
     "active": True,
-    "salt": "00112233445566778899aabbccddeeff",
-    "password_hash": "8f0a74daab5b11650448c29aacec6d082ee50e13b6bb4207a8588e3148c9befe",
+    "salt": "00000000000000000000000000000000",
+    "password_hash": "39e054131f4053c529e487f62109d5bb8a3213358edd48155b258a1f1b94ae08",
     "created_at": "2026-05-27",
 }
 

@@ -1,4 +1,4 @@
-"""Interface Active Cases Automation para processamento de Active Cases BOT."""
+"""Interface MBA Consult para processamento de Active Cases BOT."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -26,6 +27,7 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -49,10 +51,12 @@ DANGER = "#BD554A"
 DANGER_WASH = "#F8E9E7"
 SUCCESS = "#237A67"
 SUCCESS_WASH = "#E5F1ED"
-ASSETS = Path(__file__).resolve().parent / "assets"
-LOGO = ASSETS / "company_logo.png"
-LOGO_ICON = ASSETS / "company_logo.ico"
-ICON = LOGO_ICON if LOGO_ICON.exists() else LOGO if LOGO.exists() else ASSETS / "app.ico"
+APP_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+CODIGOS_DIR = APP_ROOT / "Codigos"
+ASSETS = CODIGOS_DIR / "assets"
+LOGO = ASSETS / "mba_logo.png"
+LOGO_ICON = ASSETS / "mba_logo.ico"
+ICON = LOGO_ICON if LOGO_ICON.exists() else LOGO if LOGO.exists() else ASSETS / "mba_consult.ico"
 
 STYLE = f"""
 QWidget {{
@@ -159,6 +163,21 @@ QLineEdit {{
 QLineEdit:focus {{
     border: 1px solid {ACCENT};
 }}
+QComboBox {{
+    background: white;
+    color: {INK};
+    border: 1px solid {LINE};
+    border-radius: 8px;
+    padding: 10px 12px;
+    min-height: 24px;
+    font-weight: 600;
+}}
+QComboBox:hover {{
+    border: 1px solid #B7D3D6;
+}}
+QComboBox:focus {{
+    border: 1px solid {ACCENT};
+}}
 QPushButton {{
     background: {ACCENT};
     color: white;
@@ -253,6 +272,23 @@ QProgressBar::chunk {{
     background: {ACCENT};
     border-radius: 3px;
 }}
+QScrollArea {{
+    border: none;
+    background: {CANVAS};
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 10px;
+    margin: 4px;
+}}
+QScrollBar::handle:vertical {{
+    background: #C5D4D6;
+    border-radius: 5px;
+}}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
 """
 
 
@@ -279,8 +315,8 @@ def add_brand(layout: QVBoxLayout, width: int) -> None:
             return
     mark = QHBoxLayout()
     mark.setSpacing(3)
-    mark.addWidget(lbl("Active", "brand"))
-    mark.addWidget(lbl("Bot", "brandAccent"))
+    mark.addWidget(lbl("MBA", "brand"))
+    mark.addWidget(lbl("Consult", "brandAccent"))
     mark.addStretch()
     layout.addLayout(mark)
 
@@ -301,7 +337,7 @@ class SidebarCodeAnimation(QWidget):
             "  <body data-flow=\"active-cases\">",
             "    <source file=\"active_cases.xlsx\" />",
             "    <filter department=\"BOT\" />",
-            "    <template name=\"active_cases_template\" />",
+            "    <template name=\"fintech_mx\" />",
             "  </body>",
             "</html>",
         )
@@ -443,13 +479,14 @@ class ProcessingWorker(QObject):
     finished = pyqtSignal(dict)
     failed = pyqtSignal(str)
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, processo: str) -> None:
         super().__init__()
         self.path = path
+        self.processo = processo
 
     def run(self) -> None:
         try:
-            self.finished.emit(engine.processar(self.path, "BOT"))
+            self.finished.emit(engine.processar(self.path, "BOT", self.processo))
         except Exception as error:
             self.failed.emit(str(error))
 
@@ -471,12 +508,12 @@ class LoginView(QWidget):
 
         nav = QFrame()
         nav.setObjectName("nav")
-        nav.setFixedWidth(370)
+        nav.setFixedWidth(330)
         side = QVBoxLayout(nav)
-        side.setContentsMargins(38, 38, 38, 38)
+        side.setContentsMargins(30, 30, 30, 30)
         self._brand(side)
-        side.addSpacing(90)
-        side.addWidget(lbl("BOT AUTOMATION  /  AUTOMAÇÃO", "eyebrow"))
+        side.addSpacing(64)
+        side.addWidget(lbl("BOT MÉXICO  /  AUTOMAÇÃO", "eyebrow"))
         side.addSpacing(18)
         side.addWidget(lbl("Processamento\nActive Cases", "whiteHeading"))
         side.addSpacing(16)
@@ -491,18 +528,18 @@ class LoginView(QWidget):
         owner = lbl("Workflow Owner", "whiteHeading")
         owner.setStyleSheet("font-size: 16pt; font-weight: 600;")
         side.addWidget(owner)
-        side.addWidget(lbl("BOT Operations", "navBody"))
+        side.addWidget(lbl("Operação BOT México", "navBody"))
 
         center = QWidget()
         content = QVBoxLayout(center)
-        content.setContentsMargins(80, 60, 80, 60)
+        content.setContentsMargins(44, 38, 44, 38)
         content.addStretch()
         card = QFrame()
         card.setObjectName("paper")
         apply_card_shadow(card)
-        card.setMaximumWidth(455)
+        card.setMaximumWidth(430)
         form = QVBoxLayout(card)
-        form.setContentsMargins(42, 38, 42, 38)
+        form.setContentsMargins(36, 34, 36, 34)
         form.setSpacing(0)
         form.addWidget(lbl("ACESSO SEGURO", "eyebrow"))
         form.addSpacing(16)
@@ -560,7 +597,7 @@ class AccessManagerDialog(QDialog):
     def __init__(self, current_user: dict, parent=None) -> None:
         super().__init__(parent)
         self.current_user = current_user
-        self.setWindowTitle("Active Cases Automation | Gerenciar acessos")
+        self.setWindowTitle("MBA Consult | Gerenciar acessos")
         self.setMinimumSize(780, 520)
         self._build()
         self.reload()
@@ -688,6 +725,7 @@ class OperationsView(QWidget):
         self.user: dict | None = None
         self.file: Path | None = None
         self.last_output: Path | None = None
+        self.process_key = engine.PROCESSO_ACTIVE_CASES
         self.thread: QThread | None = None
         self.worker: ProcessingWorker | None = None
         self._build()
@@ -698,18 +736,19 @@ class OperationsView(QWidget):
         root.setSpacing(0)
         nav = QFrame()
         nav.setObjectName("nav")
-        nav.setFixedWidth(272)
+        self.nav = nav
+        nav.setFixedWidth(224)
         nav_layout = QVBoxLayout(nav)
-        nav_layout.setContentsMargins(26, 30, 26, 28)
-        add_brand(nav_layout, 110)
-        nav_layout.addSpacing(42)
+        nav_layout.setContentsMargins(20, 24, 20, 22)
+        add_brand(nav_layout, 96)
+        nav_layout.addSpacing(28)
         nav_layout.addWidget(lbl("OPERAÇÃO", "eyebrow"))
         nav_layout.addSpacing(12)
-        active = QPushButton("Active Cases BOT")
-        active.setObjectName("navActive")
-        active.setFocusPolicy(Qt.NoFocus)
-        nav_layout.addWidget(active)
-        nav_layout.addSpacing(24)
+        self.active_process_nav = QPushButton("Active Cases Fintech MX")
+        self.active_process_nav.setObjectName("navActive")
+        self.active_process_nav.setFocusPolicy(Qt.NoFocus)
+        nav_layout.addWidget(self.active_process_nav)
+        nav_layout.addSpacing(18)
         flow = QFrame()
         flow.setObjectName("sideCard")
         flow_layout = QVBoxLayout(flow)
@@ -720,7 +759,7 @@ class OperationsView(QWidget):
         flow_copy.setStyleSheet("line-height: 150%;")
         flow_layout.addWidget(flow_copy)
         nav_layout.addWidget(flow)
-        nav_layout.addSpacing(18)
+        nav_layout.addSpacing(14)
         nav_layout.addWidget(SidebarPipelineAnimation())
         nav_layout.addStretch()
         self.nav_user = lbl("", "navBody")
@@ -735,16 +774,25 @@ class OperationsView(QWidget):
         nav_layout.addSpacing(16)
         nav_layout.addWidget(logout)
 
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
         main = QWidget()
+        main.setMinimumWidth(600)
         page = QVBoxLayout(main)
-        page.setContentsMargins(36, 29, 36, 28)
-        page.setSpacing(20)
+        page.setContentsMargins(28, 24, 28, 22)
+        page.setSpacing(16)
         header = QHBoxLayout()
         titles = QVBoxLayout()
-        titles.addWidget(lbl("BOT AUTOMATION  /  ACTIVE CASES", "eyebrow"))
+        self.header_eyebrow = lbl("BOT MÉXICO  /  ACTIVE CASES", "eyebrow")
+        titles.addWidget(self.header_eyebrow)
         titles.addSpacing(5)
-        titles.addWidget(lbl("Processamento diário", "heading"))
-        titles.addWidget(lbl("Prepare o arquivo final com segurança usando o template oficial Active Cases Automation."))
+        self.header_title = lbl("Processamento diário", "heading")
+        self.header_description = lbl("Prepare o arquivo final com segurança usando o template oficial MBA Consult.")
+        titles.addWidget(self.header_title)
+        titles.addWidget(self.header_description)
         header.addLayout(titles)
         header.addStretch()
         self.admin_button = QPushButton("Gerenciar acessos")
@@ -760,19 +808,30 @@ class OperationsView(QWidget):
         card.setObjectName("paper")
         apply_card_shadow(card)
         process = QVBoxLayout(card)
-        process.setContentsMargins(28, 25, 28, 26)
+        process.setContentsMargins(24, 22, 24, 22)
         process.setSpacing(0)
+        process.addWidget(lbl("PROCESSO", "eyebrow"))
+        process.addSpacing(8)
+        self.process_combo = QComboBox()
+        for key, config in engine.PROCESSOS.items():
+            self.process_combo.addItem(str(config["nome"]), key)
+        self.process_combo.currentIndexChanged.connect(self.change_process)
+        process.addWidget(self.process_combo)
+        process.addSpacing(18)
         process.addWidget(lbl("PREPARAR ENTREGA", "eyebrow"))
         process.addSpacing(13)
-        process.addWidget(lbl("Arquivo de origem", "section"))
+        self.card_title = lbl("Arquivo de origem", "section")
+        process.addWidget(self.card_title)
         process.addSpacing(7)
-        process.addWidget(lbl("Selecione a base exportada do ANT ou utilize o arquivo disponível na pasta Entrada."))
+        self.card_description = lbl("Selecione a base exportada do ANT ou utilize o arquivo disponível na pasta Entrada.")
+        process.addWidget(self.card_description)
         process.addSpacing(20)
         dropzone = QFrame()
         dropzone.setObjectName("dropzone")
         drop = QVBoxLayout(dropzone)
         drop.setContentsMargins(23, 22, 23, 22)
-        drop.addWidget(lbl("ARQUIVO ACTIVE CASES  /  XLSX", "eyebrow"))
+        self.drop_eyebrow = lbl("ARQUIVO ACTIVE CASES  /  XLSX", "eyebrow")
+        drop.addWidget(self.drop_eyebrow)
         self.file_name = lbl("Nenhum arquivo selecionado", "section")
         drop.addWidget(self.file_name)
         self.file_detail = lbl("A base será validada antes do processamento.")
@@ -825,7 +884,9 @@ class OperationsView(QWidget):
         process.addLayout(actions)
         content.addWidget(card, 7)
 
-        right = QVBoxLayout()
+        self.right_panel = QWidget()
+        right = QVBoxLayout(self.right_panel)
+        right.setContentsMargins(0, 0, 0, 0)
         briefing = QFrame()
         briefing.setObjectName("paper")
         apply_card_shadow(briefing)
@@ -868,30 +929,75 @@ class OperationsView(QWidget):
         metric_layout.addWidget(open_folder)
         right.addWidget(metrics)
         right.addStretch()
-        content.addLayout(right, 4)
+        content.addWidget(self.right_panel, 4)
         page.addLayout(content, 1)
         footer = QHBoxLayout()
-        footer.addWidget(lbl("ACTIVE CASES AUTOMATION  |  OPERAÇÃO BOT AUTOMATION", "meta"))
+        footer.addWidget(lbl("MBA CONSULT  |  OPERAÇÃO BOT MÉXICO", "meta"))
         footer.addStretch()
-        footer.addWidget(lbl("by Workflow Owner", "meta"))
+        footer.addWidget(lbl("Internal automation", "meta"))
         page.addLayout(footer)
 
+        scroll.setWidget(main)
         root.addWidget(nav)
-        root.addWidget(main, 1)
+        root.addWidget(scroll, 1)
 
     def set_user(self, user: dict) -> None:
         self.user = user
         self.nav_user.setText(f"{user['display_name']}\n{user['role']}")
         self.admin_button.setVisible(bool(user.get("is_admin")))
+        self.apply_process_texts()
         self.refresh_counts()
 
+    def change_process(self) -> None:
+        self.process_key = self.process_combo.currentData()
+        self.file = None
+        self.last_output = None
+        self.file_name.setText("Nenhum arquivo selecionado")
+        self.process_button.setEnabled(False)
+        self.output_button.setEnabled(False)
+        self.apply_process_texts()
+        self.set_status("Aguardando arquivo", "Selecione uma base para iniciar.", "idle")
+        self.refresh_counts()
+
+    def apply_process_texts(self) -> None:
+        if self.process_key == engine.PROCESSO_SANTANDER:
+            self.active_process_nav.setText("Active Cases Santander")
+            self.header_eyebrow.setText("BOT MÉXICO  /  SANTANDER")
+            self.header_title.setText("Active Cases Santander")
+            self.header_description.setText("Prepare os templates Cred Card e Consumo filtrando batches 001 e 002.")
+            self.card_title.setText("Arquivo Active Cases Santander")
+            self.card_description.setText("Selecione a base Active Cases do cliente 813 ou utilize o arquivo disponível na pasta Entrada.")
+            self.drop_eyebrow.setText("ARQUIVO ACTIVE CASES SANTANDER  /  XLSX")
+            self.file_detail.setText("BOT + Batch 001 vai para Cred Card; BOT + Batch 002 vai para Consumo.")
+            return
+        if self.process_key == engine.PROCESSO_BOOKING_PROMISE:
+            self.active_process_nav.setText("Broken Promise MX")
+            self.header_eyebrow.setText("BOT MÉXICO  /  BROKEN PROMISE")
+            self.header_title.setText("Broken Promise MX")
+            self.header_description.setText("Prepare o template BP filtrando promessas válidas para BOT.")
+            self.card_title.setText("Arquivo Broken Promise")
+            self.card_description.setText("Selecione a base com a aba PTP_PTPR ou utilize o arquivo disponível na pasta Entrada.")
+            self.drop_eyebrow.setText("ARQUIVO BROKEN PROMISE  /  XLSX")
+            self.file_detail.setText("Serão aplicados filtros de cliente, status, departamento, pagamento e última promessa.")
+            return
+        self.active_process_nav.setText("Active Cases Fintech MX")
+        self.header_eyebrow.setText("BOT MÉXICO  /  ACTIVE CASES")
+        self.header_title.setText("Active Cases Fintech MX")
+        self.header_description.setText("Prepare o arquivo final com segurança usando o template oficial MBA Consult.")
+        self.card_title.setText("Arquivo de origem")
+        self.card_description.setText("Selecione a base exportada do ANT ou utilize o arquivo disponível na pasta Entrada.")
+        self.drop_eyebrow.setText("ARQUIVO ACTIVE CASES  /  XLSX")
+        self.file_detail.setText("A base será validada antes do processamento.")
+
     def choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Active Cases", str(engine.ROOT), "Excel (*.xlsx)")
+        processo_nome = str(engine.PROCESSOS[self.process_key]["nome"])
+        path, _ = QFileDialog.getOpenFileName(self, f"Selecionar {processo_nome}", str(engine.ROOT), "Excel (*.xlsx)")
         if not path:
             return
         source = Path(path)
-        if not engine.arquivo_aceito(source):
-            QMessageBox.warning(self, "Arquivo não reconhecido", "O nome deve conter active-cases.")
+        if not engine.arquivo_aceito(source, self.process_key):
+            esperado = str(engine.PROCESSOS[self.process_key]["mensagem_entrada"])
+            QMessageBox.warning(self, "Arquivo não reconhecido", f"Use {esperado}.")
             return
         prepared = source if source.parent.resolve() == engine.ENTRADA.resolve() else engine.caminho_unico(engine.ENTRADA, source.name)
         if prepared != source:
@@ -899,9 +1005,10 @@ class OperationsView(QWidget):
         self.prepare_file(prepared)
 
     def load_entry(self) -> None:
-        pending = engine.arquivos_pendentes()
+        pending = engine.arquivos_pendentes(self.process_key)
         if not pending:
-            QMessageBox.information(self, "Entrada vazia", "Coloque um arquivo na pasta Entrada.")
+            esperado = str(engine.PROCESSOS[self.process_key]["mensagem_entrada"])
+            QMessageBox.information(self, "Entrada vazia", f"Coloque na pasta Entrada um {esperado}.")
             return
         self.prepare_file(pending[0])
 
@@ -909,7 +1016,8 @@ class OperationsView(QWidget):
         self.file = path
         self.file_name.setText(path.name)
         self.file_detail.setText(f"{path.stat().st_size / (1024 * 1024):.1f} MB  |  pronto para processar")
-        self.set_status("Arquivo preparado", "Clique em Processar arquivo para continuar.", "idle")
+        processo_nome = str(engine.PROCESSOS[self.process_key]["nome"])
+        self.set_status("Arquivo preparado", f"Clique em Processar arquivo para continuar com {processo_nome}.", "idle")
         self.process_button.setEnabled(True)
         self.output_button.setEnabled(False)
         self.refresh_counts()
@@ -929,9 +1037,10 @@ class OperationsView(QWidget):
         self.process_button.setEnabled(False)
         self.output_button.setEnabled(False)
         self.progress.show()
-        self.set_status("Processando arquivo", "O Excel está preenchendo o template oficial.", "idle")
+        processo_nome = str(engine.PROCESSOS[self.process_key]["nome"])
+        self.set_status("Processando arquivo", f"O Excel está preenchendo o template de {processo_nome}.", "idle")
         self.thread = QThread(self)
-        self.worker = ProcessingWorker(self.file)
+        self.worker = ProcessingWorker(self.file, self.process_key)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.finished.connect(self.processing_finished)
@@ -945,7 +1054,7 @@ class OperationsView(QWidget):
         self.progress.hide()
         self.last_output = result["saida"]
         count = result.get("quantidade")
-        message = f"{count:,} registros BOT copiados. Entrega pronta.".replace(",", ".") if count else "Entrega pronta."
+        message = f"{count:,} registros copiados. Entrega pronta.".replace(",", ".") if count else "Entrega pronta."
         self.set_status("Processamento concluído", message, "success")
         self.output_button.setEnabled(True)
         self.file = None
@@ -977,13 +1086,19 @@ class OperationsView(QWidget):
     def busy(self) -> bool:
         return self.thread is not None
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        compact = self.width() < 1180
+        if hasattr(self, "right_panel"):
+            self.right_panel.setVisible(not compact)
+
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Active Cases Automation | Active Cases BOT")
-        self.setMinimumSize(1160, 740)
-        self.resize(1220, 780)
+        self.setWindowTitle("MBA Consult | Templates BOT")
+        self.setMinimumSize(920, 620)
+        self.resize(1180, 720)
         if ICON.exists():
             self.setWindowIcon(QIcon(str(ICON)))
         self.stack = QStackedWidget()
@@ -1043,7 +1158,7 @@ def main() -> int:
             window.open_operations(user)
         window.show()
         app.processEvents()
-        path = Path(__file__).resolve().parent / f"preview-{args.preview}.png"
+        path = CODIGOS_DIR / f"preview-{args.preview}.png"
         window.grab().save(str(path))
         print(path)
         window.close()

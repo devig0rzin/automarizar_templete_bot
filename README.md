@@ -1,19 +1,25 @@
-# Active Cases BOT Automation
+# Template BOT Automation
 
-Public, sanitized version of a PyQt5 desktop automation used to prepare an Excel template from an Active Cases export.
+Public, sanitized version of a PyQt5 desktop automation used to prepare Excel templates from operational exports.
 
 ## What This App Does
 
 - Opens a PyQt5 interface with login.
 - Lets the user select an Excel export or use the `Entrada` folder.
-- Filters records where `Department = BOT`.
-- Copies the filtered records into a template workbook.
-- Fills the reference-number column used by the template formulas.
+- Supports multiple process flows from the UI.
+- Copies filtered records into template workbooks.
+- Fills reference-number columns used by existing Excel formulas.
 - Saves the processed result in `Saida`.
+
+Included process examples:
+
+- Active Cases Fintech MX
+- Broken Promise MX
+- Active Cases Santander
 
 ## Privacy Notice
 
-This repository does not include real spreadsheets, company templates, production outputs, private logos, user data, password hashes, or customer information.
+This repository does not include real spreadsheets, company templates, production outputs, private logos, user data, real password hashes, executable builds, or customer information.
 
 ## Requirements
 
@@ -30,13 +36,9 @@ python -m pip install PyQt5
 
 ## Setup
 
-1. Place your workbook template in the project root as:
+1. Place your workbook templates in the project root using the names expected by `Codigos/automatizar_template_bot.py`.
 
-```text
-Template - Active Cases.xlsx
-```
-
-2. Make sure the template contains the expected base sheet used by the automation.
+2. Make sure each template contains the expected sheets used by its PowerShell worker script.
 
 3. Run:
 

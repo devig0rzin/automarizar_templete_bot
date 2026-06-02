@@ -2,10 +2,16 @@
 *.xlsx
 *.xls
 *.csv
+*.exe
 Entrada/
 Saida/
 Processados/
 Erros/
+Build/
+PUBLICAR_NA_REDE/
+dist/
+build/
+*.spec
 
 # Local credentials and runtime files
 Codigos/data/
