@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -35,6 +36,7 @@ from PyQt5.QtWidgets import (
 
 import auth_store
 import automatizar_template_bot as engine
+import google_sheets_uploader as sheets
 
 
 INK = "#111B25"
@@ -491,6 +493,71 @@ class ProcessingWorker(QObject):
             self.failed.emit(str(error))
 
 
+class SheetsUploadWorker(QObject):
+    finished = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, path: Path, processo: str) -> None:
+        super().__init__()
+        self.path = path
+        self.processo = processo
+
+    def run(self) -> None:
+        try:
+            sheets.registrar_log(f"UI: iniciando upload processo={self.processo} arquivo={self.path}")
+            self.finished.emit(self._upload())
+        except Exception as error:
+            sheets.registrar_log(f"UI: falha no upload processo={self.processo} arquivo={self.path}: {error}")
+            self.failed.emit(str(error))
+
+    def _cliente_fintech(self) -> str:
+        match = re.search(r"(?<!\d)(211|213|505)(?!\d)", self.path.name)
+        if not match:
+            raise RuntimeError("Nao consegui identificar o cliente pelo nome do arquivo.")
+        return match.group(1)
+
+    def _upload_config(self) -> tuple[str, list[str]]:
+        if self.processo == engine.PROCESSO_SANTANDER:
+            return "813", ["Cred Card", "Consumo"]
+        if self.processo == engine.PROCESSO_ACTIVE_CASES:
+            return self._cliente_fintech(), ["Templete"]
+        raise RuntimeError("Envio ao Google Sheets disponivel apenas para Active Cases.")
+
+    def _upload(self) -> dict:
+        if self.processo == engine.PROCESSO_PTP_OVERVIEW:
+            headers, linhas = sheets.carregar_ptp_overview(self.path)
+            service = sheets.criar_servico(CODIGOS_DIR / "data" / "google_service_account.json")
+            resumo = sheets.atualizar_ptp_overview(
+                service,
+                sheets.SPREADSHEET_ID,
+                sheets.PTP_OVERVIEW_GOOGLE_SHEET,
+                headers,
+                linhas,
+            )
+            resultado = {
+                "cliente": "PTP Overview",
+                "destino": sheets.PTP_OVERVIEW_GOOGLE_SHEET,
+                "abas": {sheets.PTP_OVERVIEW_EXCEL_SHEET: len(linhas)},
+                "linhas": len(linhas),
+                **resumo,
+            }
+            sheets.registrar_log(
+                f"UI: upload PTP Overview concluido linhas={len(linhas)} destino={sheets.PTP_OVERVIEW_GOOGLE_SHEET}"
+            )
+            return resultado
+        cliente, abas_excel = self._upload_config()
+        headers, linhas, contagem_abas = sheets.carregar_linhas_excel_multiplas_abas(self.path, cliente, abas_excel)
+        service = sheets.criar_servico(CODIGOS_DIR / "data" / "google_service_account.json")
+        resumo = sheets.atualizar_google_sheet(service, sheets.SPREADSHEET_ID, "Cases", cliente, headers, linhas)
+        return {
+            "cliente": cliente,
+            "destino": "Cases",
+            "abas": contagem_abas,
+            "linhas": len(linhas),
+            **resumo,
+        }
+
+
 class LoginView(QWidget):
     authenticated = pyqtSignal(dict)
 
@@ -525,7 +592,7 @@ class LoginView(QWidget):
         side.addStretch()
         side.addWidget(lbl("FLUXO INTERNO", "eyebrow"))
         side.addSpacing(8)
-        owner = lbl("Workflow Owner", "whiteHeading")
+        owner = lbl("Igor Alves", "whiteHeading")
         owner.setStyleSheet("font-size: 16pt; font-weight: 600;")
         side.addWidget(owner)
         side.addWidget(lbl("Operação BOT México", "navBody"))
@@ -727,7 +794,8 @@ class OperationsView(QWidget):
         self.last_output: Path | None = None
         self.process_key = engine.PROCESSO_ACTIVE_CASES
         self.thread: QThread | None = None
-        self.worker: ProcessingWorker | None = None
+        self.worker: QObject | None = None
+        self.pending_sheets_upload = False
         self._build()
 
     def _build(self) -> None:
@@ -934,7 +1002,7 @@ class OperationsView(QWidget):
         footer = QHBoxLayout()
         footer.addWidget(lbl("MBA CONSULT  |  OPERAÇÃO BOT MÉXICO", "meta"))
         footer.addStretch()
-        footer.addWidget(lbl("Internal automation", "meta"))
+        footer.addWidget(lbl("by Igor Alves", "meta"))
         page.addLayout(footer)
 
         scroll.setWidget(main)
@@ -952,6 +1020,7 @@ class OperationsView(QWidget):
         self.process_key = self.process_combo.currentData()
         self.file = None
         self.last_output = None
+        self.pending_sheets_upload = False
         self.file_name.setText("Nenhum arquivo selecionado")
         self.process_button.setEnabled(False)
         self.output_button.setEnabled(False)
@@ -979,6 +1048,16 @@ class OperationsView(QWidget):
             self.card_description.setText("Selecione a base com a aba PTP_PTPR ou utilize o arquivo disponível na pasta Entrada.")
             self.drop_eyebrow.setText("ARQUIVO BROKEN PROMISE  /  XLSX")
             self.file_detail.setText("Serão aplicados filtros de cliente, status, departamento, pagamento e última promessa.")
+            return
+        if self.process_key == engine.PROCESSO_PTP_OVERVIEW:
+            self.active_process_nav.setText("PTP Overview MX")
+            self.header_eyebrow.setText("BOT MEXICO  /  PTP OVERVIEW")
+            self.header_title.setText("PTP Overview MX")
+            self.header_description.setText("Atualize a guia PTP OVERVIEW no Google Sheets sem alterar a coluna Atual Capital.")
+            self.card_title.setText("Arquivo PTP Overview")
+            self.card_description.setText("Selecione a base MBAC-MX-PTP-PTPR-overview ou utilize o arquivo disponivel na pasta Entrada.")
+            self.drop_eyebrow.setText("ARQUIVO PTP OVERVIEW  /  XLSX")
+            self.file_detail.setText("A aba Overview sera enviada ate a coluna Mobile Status.")
             return
         self.active_process_nav.setText("Active Cases Fintech MX")
         self.header_eyebrow.setText("BOT MÉXICO  /  ACTIVE CASES")
@@ -1039,6 +1118,8 @@ class OperationsView(QWidget):
         self.progress.show()
         processo_nome = str(engine.PROCESSOS[self.process_key]["nome"])
         self.set_status("Processando arquivo", f"O Excel está preenchendo o template de {processo_nome}.", "idle")
+        if self.process_key == engine.PROCESSO_PTP_OVERVIEW:
+            self.set_status("Preparando arquivo", "Validando a aba Overview para envio ao Google Sheets.", "idle")
         self.thread = QThread(self)
         self.worker = ProcessingWorker(self.file, self.process_key)
         self.worker.moveToThread(self.thread)
@@ -1058,6 +1139,11 @@ class OperationsView(QWidget):
         self.set_status("Processamento concluído", message, "success")
         self.output_button.setEnabled(True)
         self.file = None
+        if self.process_key != engine.PROCESSO_BOOKING_PROMISE:
+            self.output_button.setEnabled(False)
+            message = f"{count:,} registros copiados. Enviando ao Google Sheets...".replace(",", ".") if count else "Enviando ao Google Sheets..."
+            self.set_status("Template pronto", message, "idle")
+            self.pending_sheets_upload = True
         self.refresh_counts()
 
     def processing_failed(self, error: str) -> None:
@@ -1067,9 +1153,68 @@ class OperationsView(QWidget):
         self.refresh_counts()
         QMessageBox.critical(self, "Erro", error)
 
+    def _start_sheets_upload_thread(self) -> None:
+        if self.last_output is None or self.thread is not None:
+            return
+        if self.process_key == engine.PROCESSO_BOOKING_PROMISE:
+            QMessageBox.information(self, "Google Sheets", "Envio ao Google Sheets disponível para Active Cases.")
+            return
+        self.process_button.setEnabled(False)
+        self.output_button.setEnabled(False)
+        self.progress.show()
+        self.set_status(
+            "Sincronizando Google Sheets",
+            "Atualizando a guia Cases. Esta etapa pode demorar alguns minutos em bases grandes.",
+            "idle",
+        )
+        if self.process_key == engine.PROCESSO_PTP_OVERVIEW:
+            self.set_status(
+                "Sincronizando Google Sheets",
+                f"Atualizando a guia {sheets.PTP_OVERVIEW_GOOGLE_SHEET}. Esta etapa pode demorar alguns minutos em bases grandes.",
+                "idle",
+            )
+        self.thread = QThread(self)
+        self.worker = SheetsUploadWorker(self.last_output, self.process_key)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.finished.connect(self.sheets_upload_finished)
+        self.worker.failed.connect(self.sheets_upload_failed)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.failed.connect(self.thread.quit)
+        self.thread.finished.connect(self.cleanup_thread)
+        self.thread.start()
+
+    def sheets_upload_finished(self, result: dict) -> None:
+        self.progress.hide()
+        cliente = result["cliente"]
+        linhas = result["linhas"]
+        removidas = result["removidas"]
+        message = (
+            f"Cliente {cliente}: {linhas:,} linhas enviadas; "
+            f"{removidas:,} antigas removidas."
+        ).replace(",", ".")
+        if result.get("destino") == sheets.PTP_OVERVIEW_GOOGLE_SHEET:
+            message = (
+                f"{linhas:,} linhas enviadas para {sheets.PTP_OVERVIEW_GOOGLE_SHEET}; "
+                "colunas apos Mobile Status preservadas."
+            ).replace(",", ".")
+        self.set_status("Google Sheets atualizado", message, "success")
+        self.output_button.setEnabled(True)
+        self.refresh_counts()
+
+    def sheets_upload_failed(self, error: str) -> None:
+        self.progress.hide()
+        self.output_button.setEnabled(bool(self.last_output))
+        texto = f"{error.splitlines()[0]}\nLog: {sheets.LOG_FILE}"
+        self.set_status("Falha no Google Sheets", texto, "error")
+        QMessageBox.critical(self, "Erro no Google Sheets", f"{error}\n\nLog: {sheets.LOG_FILE}")
+
     def cleanup_thread(self) -> None:
         self.worker = None
         self.thread = None
+        if self.pending_sheets_upload:
+            self.pending_sheets_upload = False
+            self._start_sheets_upload_thread()
 
     def open_output(self) -> None:
         if self.last_output and self.last_output.exists():
@@ -1145,7 +1290,7 @@ def main() -> int:
         if window.stack.currentWidget() is not window.operations or not window.operations.user.get("is_admin"):
             raise RuntimeError("Login administrador não foi aceito.")
         window.logout()
-        print("Login validado: usuário admin autenticado como administrador.")
+        print("Login validado: usuario admin autenticado como administrador.")
         return 0
     if args.smoke_test:
         window.show()

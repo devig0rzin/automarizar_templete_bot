@@ -33,6 +33,28 @@ function Normalizar-Batch {
     return $texto
 }
 
+function Limpar-Filtros {
+    param($Sheet)
+    try {
+        if ($Sheet.FilterMode) {
+            $Sheet.ShowAllData()
+        }
+    } catch {}
+    try {
+        if ($Sheet.AutoFilterMode) {
+            $Sheet.AutoFilterMode = $false
+        }
+    } catch {}
+    try {
+        foreach ($tabela in $Sheet.ListObjects) {
+            if ($tabela.AutoFilter.FilterMode) {
+                $tabela.AutoFilter.ShowAllData()
+            }
+        }
+    } catch {}
+    $Sheet.Rows.Hidden = $false
+}
+
 function Limpar-Refs {
     param(
         $Sheet,
@@ -82,13 +104,12 @@ try {
     $ultimaLinhaEntrada = [int]$sheetEntrada.Cells.Item($sheetEntrada.Rows.Count, 1).End($xlUp).Row
     if ($ultimaLinhaEntrada -lt 2) { throw "O arquivo de entrada nao possui dados na aba $abaBase." }
 
-    $ultimaLinhaBaseAtual = [int]$sheetBase.Cells.Item($sheetBase.Rows.Count, 1).End($xlUp).Row
-    if ($ultimaLinhaBaseAtual -ge 2) {
-        $sheetBase.Range("A2:Y$ultimaLinhaBaseAtual").ClearContents()
-    }
-
     $dados = $sheetEntrada.Range("A2:Y$ultimaLinhaEntrada").Value2
     $quantidadeLinhas = [int]$dados.GetLength(0)
+
+    Limpar-Filtros $sheetBase
+    $sheetBase.Range("A:Y").ClearContents()
+    $null = $sheetEntrada.Range("A1:Y1").Copy($sheetBase.Range("A1"))
     $sheetBase.Range("A2:Y$ultimaLinhaEntrada").Value2 = $dados
 
     $refsCredCard = [Collections.Generic.List[object]]::new()

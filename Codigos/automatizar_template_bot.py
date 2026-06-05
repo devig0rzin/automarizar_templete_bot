@@ -24,6 +24,8 @@ ENTRADA = ROOT / "Entrada"
 SAIDA = ROOT / "Saida"
 PROCESSADOS = ROOT / "Processados"
 ERROS = ROOT / "Erros"
+LOGS = ROOT / "Logs"
+LOG_FILE = LOGS / "mba_templates_bot.log"
 WORKER = CODIGOS / "processar_no_excel.ps1"
 WORKER_BP = CODIGOS / "processar_booking_promise.ps1"
 WORKER_SANTANDER = CODIGOS / "processar_santander_active_cases.ps1"
@@ -32,6 +34,7 @@ IDENTIFICADOR_RELATORIO = "ant-mbac-mx-active-cases"
 PROCESSO_ACTIVE_CASES = "active_cases_bot"
 PROCESSO_BOOKING_PROMISE = "gui_booking_promise"
 PROCESSO_SANTANDER = "active_cases_santander"
+PROCESSO_PTP_OVERVIEW = "ptp_overview"
 
 PROCESSOS = {
     PROCESSO_ACTIVE_CASES: {
@@ -58,15 +61,29 @@ PROCESSOS = {
         "sufixo": "Santander",
         "mensagem_entrada": "ANT-MBAC-MX-active-cases",
     },
+    PROCESSO_PTP_OVERVIEW: {
+        "nome": "PTP Overview MX",
+        "template": None,
+        "worker": None,
+        "identificador": "mbac-mx-ptp-ptpr-overview",
+        "sufixo": "PTP Overview MX",
+        "mensagem_entrada": "MBAC-MX-PTP-PTPR-overview",
+    },
 }
 
 
 def log(mensagem: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {mensagem}", flush=True)
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        with LOG_FILE.open("a", encoding="utf-8") as arquivo:
+            arquivo.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {mensagem}\n")
+    except Exception:
+        pass
 
 
 def preparar_pastas() -> None:
-    for pasta in (ENTRADA, SAIDA, PROCESSADOS, ERROS):
+    for pasta in (ENTRADA, SAIDA, PROCESSADOS, ERROS, LOGS):
         pasta.mkdir(parents=True, exist_ok=True)
 
 
@@ -128,14 +145,19 @@ def esperar_arquivo_pronto(arquivo: Path, limite: int = 60) -> None:
 
 def processar(entrada: Path, departamento: str = "BOT", processo: str = PROCESSO_ACTIVE_CASES) -> dict[str, object]:
     config = processo_config(processo)
+    sufixo = str(config["sufixo"])
+    esperar_arquivo_pronto(entrada)
+    if processo == PROCESSO_PTP_OVERVIEW:
+        arquivado = mover(entrada, PROCESSADOS)
+        log(f"Arquivo pronto para Google Sheets: {arquivado.name}")
+        return {"saida": arquivado, "arquivado": arquivado, "quantidade": None, "processo": config["nome"]}
+
     template = Path(config["template"])
     worker = Path(config["worker"])
-    sufixo = str(config["sufixo"])
     if not template.exists():
         raise RuntimeError(f"Template nao encontrado: {template}")
     if not worker.exists():
         raise RuntimeError(f"Componente interno nao encontrado: {worker}")
-    esperar_arquivo_pronto(entrada)
     saida = caminho_unico(SAIDA, f"{entrada.stem} - {sufixo} - Processado.xlsx")
     comando = [
         "powershell.exe",
@@ -203,10 +225,10 @@ def main() -> int:
     args = parser.parse_args()
     preparar_pastas()
     config = processo_config(args.processo)
-    if not Path(config["template"]).exists():
+    if config["template"] is not None and not Path(config["template"]).exists():
         log(f"ERRO: template nao encontrado: {config['template']}")
         return 1
-    if not Path(config["worker"]).exists():
+    if config["worker"] is not None and not Path(config["worker"]).exists():
         log(f"ERRO: componente interno nao encontrado: {config['worker']}")
         return 1
     try:

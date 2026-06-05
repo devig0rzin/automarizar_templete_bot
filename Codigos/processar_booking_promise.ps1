@@ -38,6 +38,28 @@ function Obter-IndiceHeader {
     throw "Coluna obrigatoria nao encontrada na aba ${abaBase}: $NomeHeader"
 }
 
+function Limpar-Filtros {
+    param($Sheet)
+    try {
+        if ($Sheet.FilterMode) {
+            $Sheet.ShowAllData()
+        }
+    } catch {}
+    try {
+        if ($Sheet.AutoFilterMode) {
+            $Sheet.AutoFilterMode = $false
+        }
+    } catch {}
+    try {
+        foreach ($tabela in $Sheet.ListObjects) {
+            if ($tabela.AutoFilter.FilterMode) {
+                $tabela.AutoFilter.ShowAllData()
+            }
+        }
+    } catch {}
+    $Sheet.Rows.Hidden = $false
+}
+
 $excel = $null
 $workbookEntrada = $null
 $workbookSaida = $null
@@ -72,13 +94,8 @@ try {
     $ultimaColunaEntrada = [int]$sheetEntrada.Cells.Item(1, $sheetEntrada.Columns.Count).End($xlUp).Column
     if ($ultimaColunaEntrada -lt 37) { $ultimaColunaEntrada = 37 }
 
-    $ultimaLinhaBaseAtual = [int]$sheetBase.Cells.Item($sheetBase.Rows.Count, 2).End($xlUp).Row
-    if ($ultimaLinhaBaseAtual -lt 1) { $ultimaLinhaBaseAtual = 1 }
-    $sheetBase.Range("B1:AK$ultimaLinhaBaseAtual").ClearContents()
-    $null = $sheetEntrada.Range("B1:AK$ultimaLinhaEntrada").Copy($sheetBase.Range("B1"))
-
-    $headers = $sheetBase.Range("B1:AK1").Value2
-    $dados = $sheetBase.Range("B2:AK$ultimaLinhaEntrada").Value2
+    $headers = $sheetEntrada.Range("B1:AK1").Value2
+    $dados = $sheetEntrada.Range("B2:AK$ultimaLinhaEntrada").Value2
     $quantidadeLinhas = [int]$dados.GetLength(0)
 
     $colRefNumber = Obter-IndiceHeader $headers 'Ref number'
@@ -117,6 +134,21 @@ try {
     if ($selecionadas.Count -eq 0) {
         throw "Nenhum registro encontrado para GUI Booking Promise com os filtros definidos."
     }
+
+    Limpar-Filtros $sheetBase
+    $sheetBase.Range("B:AK").ClearContents()
+    $sheetBase.Range("B1:AK1").Value2 = $headers
+
+    $linhasFiltradas = New-Object 'object[,]' $selecionadas.Count, 36
+    for ($indiceLinha = 0; $indiceLinha -lt $selecionadas.Count; $indiceLinha++) {
+        $origem = $selecionadas[$indiceLinha]
+        for ($indiceColuna = 1; $indiceColuna -le 36; $indiceColuna++) {
+            $destinoColuna = $indiceColuna - 1
+            $linhasFiltradas[$indiceLinha, $destinoColuna] = $dados[$origem, $indiceColuna]
+        }
+    }
+    $ultimaLinhaBaseFiltrada = $selecionadas.Count + 1
+    $sheetBase.Range("B2:AK$ultimaLinhaBaseFiltrada").Value2 = $linhasFiltradas
 
     $ultimaLinhaFormula = [int]$sheetTemplate.Cells.Item($sheetTemplate.Rows.Count, 1).End($xlUp).Row
     if (($selecionadas.Count + 1) -gt $ultimaLinhaFormula) {

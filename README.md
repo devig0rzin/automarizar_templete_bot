@@ -16,22 +16,26 @@ Included process examples:
 - Active Cases Fintech MX
 - Broken Promise MX
 - Active Cases Santander
+- PTP Overview MX with Google Sheets upload
 
 ## Privacy Notice
 
-This repository does not include real spreadsheets, company templates, production outputs, private logos, user data, real password hashes, executable builds, or customer information.
+This repository does not include real spreadsheets, company templates, production outputs, private logos, user data, real password hashes, executable builds, Google service-account credentials, spreadsheet IDs, or customer information.
 
 ## Requirements
 
 - Windows
 - Python 3.10+
 - PyQt5
+- openpyxl
+- google-api-python-client
+- google-auth
 - Microsoft Excel installed
 
-Install PyQt5 if needed:
+Install dependencies if needed:
 
 ```powershell
-python -m pip install PyQt5
+python -m pip install -r requirements.txt
 ```
 
 ## Setup
@@ -40,7 +44,19 @@ python -m pip install PyQt5
 
 2. Make sure each template contains the expected sheets used by its PowerShell worker script.
 
-3. Run:
+3. For Google Sheets upload, create:
+
+```text
+Codigos\data\google_service_account.json
+```
+
+Do not commit this file. Set the spreadsheet id in your environment:
+
+```powershell
+$env:GOOGLE_SHEETS_SPREADSHEET_ID="your_spreadsheet_id_here"
+```
+
+4. Run:
 
 ```powershell
 python .\Codigos\interface_active_cases.py

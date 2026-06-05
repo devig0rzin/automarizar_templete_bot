@@ -7,11 +7,13 @@ Entrada/
 Saida/
 Processados/
 Erros/
+Logs/
 Build/
 PUBLICAR_NA_REDE/
 dist/
 build/
 *.spec
+*.log
 
 # Local credentials and runtime files
 Codigos/data/
